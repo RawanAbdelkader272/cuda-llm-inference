@@ -1,0 +1,6 @@
+# Colab and Kaggle already have torch with CUDA.
+transformers>=4.45
+safetensors
+huggingface_hub
+ninja
+pytest
