@@ -1,8 +1,8 @@
 """Ops backed by the CUDA kernels in csrc/.
 
 make_ops(names) returns a table with the same functions as ops_torch. The
-kernels it names are used and the rest of the work stays on the reference
-ops, so the model runs end to end at every step of the bring-up.
+kernels it names are used and every other op runs on the reference
+implementation, so the model runs end to end with any subset of kernels.
 
 Most ops have one kernel. linear and attention have two each, picked by the
 number of tokens T in the call: decoding passes one token (T = 1), which is a
@@ -20,13 +20,14 @@ import torch
 
 from . import ops_torch
 
-# Every kernel of the bring-up, in the order of the forward pass.
+# Every kernel name, in the order of the forward pass.
 KERNELS = ("embedding", "rmsnorm", "gemv", "gemm", "rope", "kv_write", "decode_attention", "prefill_attention",
            "silu_mul", "add", "argmax")
 
-# Kernels whose test in tests/test_ops.py passes on a GPU. Add a kernel here
-# once its test passes. tests/test_engine.py and engine/generate.py then run it.
-DONE = ["embedding", "rmsnorm", "silu_mul", "rope", "kv_write", "add"]
+# Kernels that have passed their unit tests and the compute-sanitizer checks on
+# a GPU. They are the default set for tests/test_engine.py, engine/generate.py
+# and engine/bench.py.
+VALIDATED = ["embedding", "rmsnorm", "silu_mul", "rope", "kv_write", "add"]
 
 CSRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "csrc")
 
@@ -59,13 +60,19 @@ def ext(verbose: bool = False):
 
 
 def parse_ops(spec: str) -> list[str]:
-    """'none', 'done', 'all', or a comma-separated list of kernels such as 'embedding,rmsnorm'."""
+    """Kernel names from a spec.
+
+    'none' (the reference ops only), 'validated' (the VALIDATED list), 'all'
+    (every kernel the compiled extension provides), or a comma-separated list
+    such as 'embedding,rmsnorm'.
+    """
     if spec == "none":
         return []
-    if spec == "done":
-        return list(DONE)
+    if spec == "validated":
+        return list(VALIDATED)
     if spec == "all":
-        return list(KERNELS)
+        module = ext()
+        return [name for name in KERNELS if hasattr(module, name)]
     names = [s.strip() for s in spec.split(",") if s.strip()]
     unknown = [n for n in names if n not in KERNELS]
     if unknown:
@@ -109,4 +116,4 @@ if __name__ == "__main__":
     module = ext(verbose=True)
     print("built", module.__file__)
     print("kernels built:", ", ".join(n for n in KERNELS if hasattr(module, n)))
-    print("kernels in DONE:", ", ".join(DONE))
+    print("kernels in VALIDATED:", ", ".join(VALIDATED))

@@ -1,7 +1,6 @@
 // Token embedding lookup, out[t, :] = table[ids[t], :].
 //
-// This is the worked example. Every op in this folder follows the same
-// pattern:
+// Every op in this folder has the same structure:
 //   1. a __global__ kernel that does the work,
 //   2. a host function that checks the inputs, allocates the output and
 //      launches the kernel on PyTorch's current stream,

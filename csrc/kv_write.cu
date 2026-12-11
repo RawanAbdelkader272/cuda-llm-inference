@@ -1,4 +1,4 @@
-// Store this step's keys and values in the KV cache:
+// Store the keys and values of the current tokens in the KV cache:
 //     k_cache[h, start + t, :] = k[t, h, :]
 //     v_cache[h, start + t, :] = v[t, h, :]
 //

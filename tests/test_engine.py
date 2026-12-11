@@ -1,18 +1,23 @@
-"""The whole model on the GPU in FP16, with our kernels for the ops in ops_cuda.DONE.
+"""The whole model on the GPU in FP16 with our kernels.
 
 Three engines load the same small random model. The FP32 engine on the
 reference ops is the golden result. The FP16 engine on the reference ops
 shows how far plain PyTorch in FP16 is from it. The FP16 engine with our
 kernels passes when it is no further from the golden result than twice that.
+
+The kernel set is ops_cuda.VALIDATED by default. ENGINE_KERNELS takes the same
+specs as --ops in engine/generate.py, for example ENGINE_KERNELS=all.
 """
 from __future__ import annotations
+
+import os
 
 import pytest
 import torch
 
 from engine import ops_torch
 from engine.model import load_model
-from engine.ops_cuda import DONE, make_ops
+from engine.ops_cuda import make_ops, parse_ops
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA GPU")
 
@@ -24,7 +29,8 @@ def test_fp16_engine_with_our_kernels(tiny_llama):
     kw = dict(device="cuda", max_seq_len=64)
     golden = load_model(folder, ops=ops_torch, dtype=torch.float32, **kw)
     pytorch = load_model(folder, ops=ops_torch, dtype=torch.float16, **kw)
-    ours = load_model(folder, ops=make_ops(DONE), dtype=torch.float16, **kw)
+    kernels = parse_ops(os.environ.get("ENGINE_KERNELS", "validated"))
+    ours = load_model(folder, ops=make_ops(kernels), dtype=torch.float16, **kw)
 
     ids = torch.randint(0, 2048, (40,), device="cuda", generator=torch.Generator(device="cuda").manual_seed(0))
     err = {"pytorch": 0.0, "ours": 0.0}
@@ -36,5 +42,5 @@ def test_fp16_engine_with_our_kernels(tiny_llama):
             err[name] = max(err[name], (out - ref).abs().max().item())
 
     print(f"\nlargest logit error vs FP32: PyTorch FP16 {err['pytorch']:.4f}, ours {err['ours']:.4f} "
-          f"(our kernels: {', '.join(DONE)})")
+          f"(our kernels: {', '.join(kernels)})")
     assert err["ours"] <= 2 * err["pytorch"] + 1e-3, err

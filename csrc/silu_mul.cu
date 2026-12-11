@@ -14,8 +14,8 @@
 // - The form g / (1 + exp(-g)) is safe at both ends. For very negative g,
 //   exp(-g) overflows to inf and the quotient is -0, the correct limit. For
 //   very positive g, exp(-g) goes to 0 and the quotient is g.
-// - In Phase 2 this op moves into the epilogue of the gate/up GEMV, so the
-//   gate and up vectors never go to DRAM at all.
+// - Fusing this op into the epilogue of the gate/up GEMV would keep the gate
+//   and up vectors out of DRAM altogether.
 //
 // Test: python -m pytest tests/test_ops.py -k silu_mul
 

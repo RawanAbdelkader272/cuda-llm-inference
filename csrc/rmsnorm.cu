@@ -10,12 +10,12 @@
 // - The sum of squares is kept in FP32. Real LLM activations have outlier
 //   channels in the hundreds, and their squares overflow FP16 (largest value
 //   65504).
-// - block_sum() combines the 256 partial sums. Shuffles first reduce inside
+// - norm_block_sum() combines the 256 partial sums. Shuffles first reduce inside
 //   each warp, then one value per warp goes through shared memory.
 // - The row is read twice, once for the sum of squares and once to scale it.
 //   The second read comes from cache, since the row was read moments earlier.
-//   Holding the row in registers and using 16-byte loads is Phase 2 work,
-//   where the gain can be measured.
+//   Keeping the row in registers between the passes would remove it, at the
+//   cost of a maximum row length fixed at compile time.
 //
 // Test: python -m pytest tests/test_ops.py -k rmsnorm
 

@@ -8,11 +8,11 @@
 //   with that much room rounding twice gives the same result as rounding once.
 //   So the test checks for equal bits, not a tolerance.
 // - FP16 arithmetic is fine here because this is a single operation on two
-//   values. rmsnorm needed FP32 because it adds up thousands of squares.
+//   values. rmsnorm uses FP32 because it adds up thousands of squares.
 // - Two values are read and one is written for each addition, so the speed
 //   depends on memory alone. In decoding, a + b is 4 KB per add for Llama 3.2
-//   1B, and the kernel launch costs more than the work. Phase 2 removes this
-//   kernel by doing the add in the epilogue of the GEMV that produces b.
+//   1B, and the kernel launch costs more than the work. Doing the add in the
+//   epilogue of the GEMV that produces b would remove this kernel.
 //
 // Test: python -m pytest tests/test_ops.py -k add
 

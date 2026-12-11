@@ -24,7 +24,7 @@
 //   multiplied by exp(m_old - m_new), which is what they would have been with
 //   m_new from the start. So one pass over the cache handles any context
 //   length, with no buffer for the scores. FlashAttention is built on the same
-//   idea, and step 7 uses it for prefill.
+//   idea.
 // - At the end the 8 warps combine their (m, l, acc) through shared memory
 //   with the same rescaling: warp w's part is weighted by exp(m_w - M), where M
 //   is the largest of the warp maxima. A warp that had no position (L < 8)
@@ -35,7 +35,7 @@
 //   shared-memory arrays have sizes known at compile time and stay in
 //   registers.
 //
-// Known limits, left for Phase 2, where the benchmark can measure them:
+// Limitations (engine/bench.py measures what they cost):
 // - The H / Hkv query heads of a group each read the same K and V rows (4
 //   times over for Llama 3.2 1B). The L2 cache serves part of the repeats.
 // - There are only H blocks (32 for Llama 3.2 1B, 9 for SmolLM2), so at long

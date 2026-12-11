@@ -5,7 +5,7 @@ and the rounding steps follow transformers' Llama code, so this backend
 matches Hugging Face (tests/test_reference.py checks it). Each CUDA kernel in
 csrc/ has the same signature as its function here and is tested against it.
 
-Shapes use T for the tokens in this step, D for the model dim, H and Hkv for
+Shapes use T for the tokens in this forward pass, D for the model dim, H and Hkv for
 the query and key/value heads, hd for the head dim and S for the cache length.
 """
 from __future__ import annotations
@@ -53,7 +53,7 @@ def rope(q: torch.Tensor, k: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor)
 
 def kv_write(k_cache: torch.Tensor, v_cache: torch.Tensor, k: torch.Tensor, v: torch.Tensor,
              start: int) -> None:
-    """Store this step's keys and values.
+    """Store the keys and values of the current tokens.
 
     Caches are [Hkv, S, hd]. k and v are [T, Hkv, hd] and go to positions
     start .. start+T-1.

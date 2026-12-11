@@ -9,7 +9,8 @@ prints the time per call, the memory bandwidth reached and its share of the
 measured copy bandwidth, next to the same op in PyTorch.
 
 `decode` loads a checkpoint and measures greedy decoding with several sets of
-kernels, by default PyTorch alone ('none') and the finished kernels ('done').
+kernels, by default PyTorch alone ('none') and the validated kernels
+('validated').
 The runs of the sets alternate, so a slow moment on a shared GPU affects all of
 them, and each number is the median of several runs with the range next to it.
 With --profile it also shows how much of a decoding step the GPU spends running
@@ -286,8 +287,8 @@ def main() -> None:
     sub.add_parser("kernels", help="each kernel next to PyTorch")
     d = sub.add_parser("decode", help="tokens per second of the whole model")
     d.add_argument("--model", default="HuggingFaceTB/SmolLM2-135M", help="Hub repo id or local folder")
-    d.add_argument("--ops", nargs="+", default=["none", "done"],
-                   help="kernel sets to compare, each 'none', 'done', 'all' or a comma-separated list")
+    d.add_argument("--ops", nargs="+", default=["none", "validated"],
+                   help="kernel sets to compare, each 'none', 'validated', 'all' or a comma-separated list")
     d.add_argument("--tokens", type=int, default=64, help="tokens to generate per run")
     d.add_argument("--prompt-len", type=int, default=16)
     d.add_argument("--repeats", type=int, default=5)
