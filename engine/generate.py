@@ -3,10 +3,10 @@
     python -m engine.generate --model HuggingFaceTB/SmolLM2-135M \\
         --prompt "The capital of France is" --max-new 48 --compare-hf
 
---ops picks the ops that run on our CUDA kernels. It takes 'done' (the
-default, every op in ops_cuda.DONE), 'all', 'none', or a list such as
-'embedding,rmsnorm'. Without a GPU the engine runs the reference ops in FP32
-on the CPU.
+--ops picks the kernels to use: 'done' (the default, every kernel in
+ops_cuda.DONE), 'all', 'none', or a list of names from ops_cuda.KERNELS such
+as 'embedding,rmsnorm,gemv'. Without a GPU the engine runs the reference ops
+in FP32 on the CPU.
 """
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def main() -> None:
     p.add_argument("--model", default="HuggingFaceTB/SmolLM2-135M", help="Hub repo id or local folder")
     p.add_argument("--prompt", default="The capital of France is")
     p.add_argument("--max-new", type=int, default=32, help="tokens to generate")
-    p.add_argument("--ops", default="done", help="ops on our kernels: done, all, none, or a list")
+    p.add_argument("--ops", default="done", help="kernels to use: done, all, none, or a list")
     p.add_argument("--max-seq-len", type=int, default=2048)
     p.add_argument("--compare-hf", action="store_true", help="also run transformers and compare tokens")
     args = p.parse_args()
@@ -91,7 +91,7 @@ def main() -> None:
     generate(model, prompt_ids, min(4, args.max_new))  # warm-up: first launches, cuBLAS setup
     new_ids, t_prefill, t_decode = generate(model, prompt_ids, args.max_new)
 
-    print(f"ops on our kernels: {', '.join(ops.on_cuda) or 'none'}")
+    print(f"our kernels: {', '.join(ops.on_cuda) or 'none'}")
     print(f"prompt  ({len(prompt_ids)} tokens) {args.prompt!r}")
     print(f"engine  {tok.decode(new_ids)!r}")
     rate = (len(new_ids) - 1) / t_decode if len(new_ids) > 1 else float("nan")

@@ -1,8 +1,14 @@
 """Ops backed by the CUDA kernels in csrc/.
 
-make_ops(names) returns a table with the same functions as ops_torch. The ops
-it names call the compiled kernels and the rest keep the reference version,
-so the model runs end to end at every step of the bring-up.
+make_ops(names) returns a table with the same functions as ops_torch. The
+kernels it names are used and the rest of the work stays on the reference
+ops, so the model runs end to end at every step of the bring-up.
+
+Most ops have one kernel. linear and attention have two each, picked by the
+number of tokens T in the call: decoding passes one token (T = 1), which is a
+matrix-vector product (GEMV) and attention for a single query, while prefill
+passes the whole prompt (T > 1), which is a matrix-matrix product (GEMM) and
+attention with a causal mask.
 """
 from __future__ import annotations
 
@@ -14,10 +20,12 @@ import torch
 
 from . import ops_torch
 
-OPS = ("embedding", "rmsnorm", "linear", "rope", "kv_write", "attention", "silu_mul", "add", "argmax")
+# Every kernel of the bring-up, in the order of the forward pass.
+KERNELS = ("embedding", "rmsnorm", "gemv", "gemm", "rope", "kv_write", "decode_attention", "prefill_attention",
+           "silu_mul", "add", "argmax")
 
-# Ops whose kernel passes its test in tests/test_ops.py. Add an op here once
-# its test passes. tests/test_engine.py and engine/generate.py then run it.
+# Kernels whose test in tests/test_ops.py passes on a GPU. Add a kernel here
+# once its test passes. tests/test_engine.py and engine/generate.py then run it.
 DONE = ["embedding", "rmsnorm", "silu_mul", "rope", "kv_write", "add"]
 
 CSRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "csrc")
@@ -51,30 +59,46 @@ def ext(verbose: bool = False):
 
 
 def parse_ops(spec: str) -> list[str]:
-    """'none', 'done', 'all', or a comma-separated list such as 'embedding,rmsnorm'."""
+    """'none', 'done', 'all', or a comma-separated list of kernels such as 'embedding,rmsnorm'."""
     if spec == "none":
         return []
     if spec == "done":
         return list(DONE)
     if spec == "all":
-        return list(OPS)
+        return list(KERNELS)
     names = [s.strip() for s in spec.split(",") if s.strip()]
-    unknown = [n for n in names if n not in OPS]
+    unknown = [n for n in names if n not in KERNELS]
     if unknown:
-        raise ValueError(f"unknown ops {unknown}, choose from {OPS}")
+        raise ValueError(f"unknown kernels {unknown}, choose from {KERNELS}")
     return names
 
 
 def make_ops(names) -> SimpleNamespace:
-    """Op table where the ops in `names` run on our kernels and the rest on ops_torch."""
-    table = {name: getattr(ops_torch, name) for name in OPS}
-    if names:
-        module = ext()
-        for name in names:
-            if not hasattr(module, name):
-                raise RuntimeError(f"op {name!r} has no kernel yet; declare it in csrc/ops.h and bind it "
-                                   "in csrc/bindings.cpp")
-            table[name] = getattr(module, name)
+    """Op table that uses the kernels in `names` and the reference ops for everything else."""
+    names = list(names)
+    unknown = [n for n in names if n not in KERNELS]
+    if unknown:
+        raise ValueError(f"unknown kernels {unknown}, choose from {KERNELS}")
+    module = ext() if names else None
+
+    def pick(kernel: str, reference):
+        if kernel not in names:
+            return reference
+        if not hasattr(module, kernel):
+            raise RuntimeError(f"{kernel!r} has no kernel yet; declare it in csrc/ops.h and bind it "
+                               "in csrc/bindings.cpp")
+        return getattr(module, kernel)
+
+    table = {op: pick(op, getattr(ops_torch, op))
+             for op in ("embedding", "rmsnorm", "rope", "kv_write", "silu_mul", "add", "argmax")}
+
+    gemv, gemm = pick("gemv", ops_torch.linear), pick("gemm", ops_torch.linear)
+    table["linear"] = lambda x, w: gemv(x, w) if x.shape[0] == 1 else gemm(x, w)
+
+    decode, prefill = pick("decode_attention", ops_torch.attention), pick("prefill_attention", ops_torch.attention)
+    table["attention"] = lambda q, k_cache, v_cache, start: (
+        decode(q, k_cache, v_cache, start) if q.shape[0] == 1 else prefill(q, k_cache, v_cache, start))
+
     ops = SimpleNamespace(**table)
     ops.on_cuda = tuple(names)
     return ops
@@ -84,5 +108,5 @@ if __name__ == "__main__":
     # python -m engine.ops_cuda builds csrc/ and prints the full compiler output.
     module = ext(verbose=True)
     print("built", module.__file__)
-    print("ops with a kernel:", ", ".join(n for n in OPS if hasattr(module, n)))
-    print("ops in DONE:", ", ".join(DONE))
+    print("kernels built:", ", ".join(n for n in KERNELS if hasattr(module, n)))
+    print("kernels in DONE:", ", ".join(DONE))

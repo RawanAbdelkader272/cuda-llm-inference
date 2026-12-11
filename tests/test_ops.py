@@ -206,3 +206,106 @@ def test_add(ext, T, n, values):
     ref = ops_torch.add(a, b)
     assert torch.equal(out, ref), (f"add T={T} n={n} {values}: {int((out != ref).sum())} values differ; "
                                    "an FP16 add rounded once must give exactly PyTorch's bits")
+
+
+# ---------------------------------------------------------------- gemv (linear at T = 1)
+
+@pytest.mark.parametrize("K,N", [
+    (576, 576), (576, 192), (576, 1536), (1536, 576), (576, 49152),             # SmolLM2-135M
+    (2048, 2048), (2048, 512), (2048, 8192), (8192, 2048), (2048, 128256),     # Llama 3.2 1B
+    (4104, 37),   # K a multiple of 8 but not of 256: the last 16-byte loads of a row use only some lanes
+    (1003, 13),   # K not a multiple of 8: the scalar path
+    (13, 7), (8, 1),
+])
+def test_gemv(ext, K, N):
+    g = gen(K * 7 + N)
+    x = torch.randn(1, K, device=DEV, generator=g)
+    x[:, ::7] *= 10.0  # outlier channels, as in real activations
+    w = torch.randn(N, K, device=DEV, generator=g) / K ** 0.5  # outputs of order 1, like trained weights give
+    x, w = x.half(), w.half()
+    out = ext.gemv(x, w)
+    ref = ops_torch.linear(x.double(), w.double())  # FP64, so the reference adds no rounding of its own
+    assert_close(out, ref, rtol=2e-3, atol=1e-4, what=f"gemv K={K} N={N}")
+
+
+def test_gemv_unaligned(ext):
+    # K = 2048 suits the 16-byte loads, but these x and w start 2 bytes past a
+    # 16-byte boundary. The host function must notice and take the scalar path;
+    # a 16-byte load from such an address stops the kernel with a misaligned
+    # address error.
+    g = gen(3)
+    K, N = 2048, 300
+    x = torch.randn(1, K + 1, device=DEV, generator=g).half()[:, 1:]
+    w = torch.randn(N * K + 1, device=DEV, generator=g).div(K ** 0.5).half()[1:].view(N, K)
+    assert x.is_contiguous() and w.is_contiguous() and x.data_ptr() % 16 == 2 and w.data_ptr() % 16 == 2
+    out = ext.gemv(x, w)
+    assert_close(out, ops_torch.linear(x.double(), w.double()), rtol=2e-3, atol=1e-4, what="gemv, unaligned inputs")
+
+
+def test_gemv_rejects_more_than_one_token(ext):
+    w = torch.zeros(8, 16, device=DEV, dtype=torch.half)
+    with pytest.raises(RuntimeError, match="one token"):
+        ext.gemv(torch.zeros(2, 16, device=DEV, dtype=torch.half), w)
+
+
+# ---------------------------------------------------------------- decode_attention (attention at T = 1)
+
+@pytest.mark.parametrize("q_scale", [1.0, 40.0])
+@pytest.mark.parametrize("H,Hkv,hd,S,start", [
+    (9, 3, 64, 2048, 0),        # SmolLM2-135M, the first token: a single position
+    (9, 3, 64, 2048, 36),
+    (32, 8, 64, 2048, 5),       # Llama 3.2 1B, fewer positions than warps
+    (32, 8, 64, 2048, 2047),    # a full cache
+    (32, 8, 64, 8192, 8000),    # a long context
+    (8, 8, 128, 256, 100),      # as many KV heads as query heads, head_dim 128
+    (4, 1, 256, 64, 63),        # one KV head for all query heads, head_dim 256
+])
+def test_decode_attention(ext, H, Hkv, hd, S, start, q_scale):
+    g = gen(H * 31 + Hkv + hd + S + start)
+    # With q_scale = 40 the scores reach about 140, and exp(140) overflows FP32,
+    # so a kernel that does not subtract the max score returns inf or NaN.
+    q = (q_scale * torch.randn(1, H, hd, device=DEV, generator=g)).half()
+    k_cache = torch.randn(Hkv, S, hd, device=DEV, generator=g).half()
+    v_cache = torch.randn(Hkv, S, hd, device=DEV, generator=g).half()
+    # Positions after `start` hold no token yet. NaN there makes a kernel that
+    # reads past the last position fail; memcheck cannot see such a read,
+    # because it stays inside the cache.
+    k_cache[:, start + 1:] = float("nan")
+    v_cache[:, start + 1:] = float("nan")
+    out = ext.decode_attention(q, k_cache, v_cache, start)
+    ref = ops_torch.attention(q.float(), k_cache.float(), v_cache.float(), start)
+    assert_close(out, ref, rtol=2e-3, atol=1e-4,
+                 what=f"decode_attention H={H} Hkv={Hkv} hd={hd} S={S} start={start} q_scale={q_scale}")
+
+
+# ---------------------------------------------------------------- argmax
+
+@pytest.mark.parametrize("T,V", [(1, 49152), (1, 128256), (5, 128256), (3, 1001), (2, 7), (1, 1)])
+def test_argmax(ext, T, V):
+    g = gen(T * 11 + V)
+    logits = (5.0 * torch.randn(T, V, device=DEV, generator=g)).half()
+    if V > 3:
+        # A three-way tie for the maximum in row 0. V // 3 must win: V // 3 + 1024
+        # is later in the same thread's scan, and V - 1 is in another thread.
+        top = logits[0].max() + 1
+        for i in (V // 3, V // 3 + 1024, V - 1):
+            if i < V:
+                logits[0, i] = top
+    out = ext.argmax(logits)
+    assert out.dtype == torch.int64
+    ref = ops_torch.argmax(logits)
+    assert torch.equal(out, ref), f"argmax T={T} V={V}: got {out.tolist()[:8]}, expected {ref.tolist()[:8]}"
+
+
+def test_argmax_special_rows(ext):
+    V = 50000
+    logits = torch.randn(5, V, device=DEV, generator=gen(9)).half()
+    logits[0] = 0.0                    # all equal: the first index
+    logits[1] = float("-inf")          # all -inf: still the first index
+    logits[2, 777] = float("nan")      # NaN beats every number, the first NaN wins
+    logits[2, 40000] = float("nan")
+    logits[3, V - 1] = 100.0           # the maximum at the last index
+    logits[4, 0] = 100.0               # the maximum at index 0
+    out = ext.argmax(logits)
+    ref = ops_torch.argmax(logits)
+    assert torch.equal(out, ref), f"got {out.tolist()}, expected {ref.tolist()}"

@@ -4,9 +4,11 @@ An inference engine for Llama-architecture language models in which every op of 
 
 ## Status
 
-Phase 1, steps 1 and 2 done. The reference engine matches Hugging Face, and six kernels pass their tests on a T4. With them, SmolLM2-135M gives the same 48 greedy tokens as Hugging Face. The other ops are being added one step at a time.
+Phase 1, steps 1 and 2 done. The reference engine matches Hugging Face, and six kernels pass their tests on a T4. With them, SmolLM2-135M gives the same 48 greedy tokens as Hugging Face. The kernels for steps 3 to 5 are written and wait for their first GPU run; with them, decoding runs only on our kernels.
 
-| Op | Step | Kernel |
+linear and attention each get two kernels, chosen by the number of tokens T in the call. Decoding passes one token, which makes linear a matrix-vector product (GEMV) and attention a single query over the KV cache. Prefill passes the whole prompt, which makes them a matrix-matrix product (GEMM) and causal attention over many queries. Until steps 6 and 7, prefill uses PyTorch for those two ops.
+
+| Kernel | Step | Status |
 |---|---|---|
 | embedding | 1 | passes its tests on a T4 |
 | rmsnorm | 1 | passes its tests on a T4 |
@@ -14,11 +16,11 @@ Phase 1, steps 1 and 2 done. The reference engine matches Hugging Face, and six 
 | rope | 2 | passes its tests on a T4 |
 | kv_write | 2 | passes its tests on a T4 |
 | add | 2 | passes its tests on a T4 |
-| linear at T = 1 (GEMV) | 3 | |
-| attention at T = 1 | 4 | |
-| argmax | 5 | |
-| linear at T > 1 (GEMM) | 6 | |
-| attention at T > 1 | 7 | |
+| gemv (linear at T = 1) | 3 | written, not yet run on a GPU |
+| decode_attention (attention at T = 1) | 4 | written, not yet run on a GPU |
+| argmax | 5 | written, not yet run on a GPU |
+| gemm (linear at T > 1) | 6 | |
+| prefill_attention (attention at T > 1) | 7 | |
 
 ## How the results are checked
 
@@ -37,25 +39,27 @@ On Colab, open `colab.ipynb` with a T4 runtime and run the cells in order. For a
 pip install -r requirements.txt
 python -m pytest                    # reference, kernel and engine tests
 python -m engine.generate --model HuggingFaceTB/SmolLM2-135M --compare-hf
+python -m engine.bench kernels      # each kernel's time and bandwidth next to PyTorch
+python -m engine.bench decode       # tokens/s with PyTorch alone and with our kernels
 ```
 
 Llama 3.2 1B is gated. Accept the license on its Hugging Face page, then log in with `hf auth login` or set `HF_TOKEN` (on Colab, add it in the Secrets panel) before using `--model meta-llama/Llama-3.2-1B`.
 
 ## Checking a kernel
 
-Run these from the repository root (in Colab, put `!` in front of each line). The example op is rmsnorm.
+Run these from the repository root (in Colab, put `!` in front of each line). The example kernel is rmsnorm.
 
 ```bash
 python -m engine.ops_cuda                                  # build csrc/ and show the compiler output
 python -m pytest tests/test_ops.py -k rmsnorm -v           # the kernel against the FP32 reference
 PYTORCH_NO_CUDA_MEMORY_CACHING=1 compute-sanitizer --tool memcheck python -m pytest tests/test_ops.py -k rmsnorm -x -q
 compute-sanitizer --tool racecheck python -m pytest tests/test_ops.py -k rmsnorm -x -q
-# add the op to DONE in engine/ops_cuda.py, then
+# add the kernel to DONE in engine/ops_cuda.py, then
 python -m pytest tests/test_engine.py -s                   # the whole FP16 engine against FP32
 python -m engine.generate --model HuggingFaceTB/SmolLM2-135M --max-new 48 --compare-hf
 ```
 
-An op joins `DONE` only after its unit test passes; from then on the engine test and the generate script run the whole model with it. The variable in the memcheck line makes PyTorch allocate every tensor separately, so a read past the end of a tensor is not hidden inside PyTorch's memory pool. The two sanitizer runs are slow and are needed once per new kernel; racecheck only matters for kernels that use shared memory.
+A kernel joins `DONE` only after its unit test passes; from then on the engine test and the generate script run the whole model with it. The variable in the memcheck line makes PyTorch allocate every tensor separately, so a read past the end of a tensor is not hidden inside PyTorch's memory pool. The two sanitizer runs are slow and are needed once per new kernel; racecheck only matters for kernels that use shared memory.
 
 ## Plan
 
@@ -76,6 +80,7 @@ engine/model.py      the forward pass and KV cache, written against a table of o
 engine/ops_torch.py  reference ops (the golden model)
 engine/ops_cuda.py   builds csrc/ and swaps kernels in, op by op
 engine/generate.py   greedy decoding, timing and the comparison with transformers
+engine/bench.py      kernel and decoding benchmarks
 csrc/                one .cu file per op, plus ops.h and bindings.cpp
 tests/               reference, kernel and whole-engine tests
 ```

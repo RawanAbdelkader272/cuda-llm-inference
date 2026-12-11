@@ -29,3 +29,21 @@ inline __half* fp16_out(const at::Tensor& t) {
 inline cudaStream_t current_stream() {
     return c10::cuda::getCurrentCUDAStream();
 }
+
+// True when p is a multiple of `bytes`. Vector loads (4 bytes for __half2, 16
+// bytes for uint4) need their address aligned to their size; a misaligned one
+// stops the kernel with cudaErrorMisalignedAddress. PyTorch allocations start
+// on a 256-byte boundary, but a view such as x[:, 1:] does not.
+inline bool is_aligned(const void* p, int bytes) {
+    return reinterpret_cast<uintptr_t>(p) % bytes == 0;
+}
+
+// Sum of v over the 32 lanes of a warp; every lane gets the result. Each step
+// adds the value of the lane whose index differs in one bit (offsets 16, 8, 4,
+// 2, 1). All 32 lanes must call it.
+__device__ __forceinline__ float warp_sum(float v) {
+    for (int offset = 16; offset > 0; offset /= 2) {
+        v += __shfl_xor_sync(0xffffffff, v, offset);
+    }
+    return v;
+}
