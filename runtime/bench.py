@@ -1,7 +1,7 @@
 """Speed measurements: our kernels next to PyTorch, and tokens per second.
 
-    python -m engine.bench kernels
-    python -m engine.bench decode --model HuggingFaceTB/SmolLM2-135M --profile
+    python -m runtime.bench kernels
+    python -m runtime.bench decode --model HuggingFaceTB/SmolLM2-135M --profile
 
 `kernels` times GEMV, decode attention and argmax on the shapes of Llama 3.2
 1B and SmolLM2-135M, with random inputs, so nothing is downloaded. For each it
@@ -36,7 +36,7 @@ import statistics
 import torch
 import torch.nn.functional as F
 
-from . import ops_torch
+from . import reference
 
 MB = 2**20
 
@@ -143,7 +143,7 @@ def header(what: str) -> None:
 # ---------------------------------------------------------------- kernels
 
 def bench_kernels() -> None:
-    from .ops_cuda import ext
+    from .kernels import ext
 
     module = ext()
     have = {name: hasattr(module, name) for name in ("gemv", "decode_attention", "argmax")}
@@ -182,7 +182,7 @@ def bench_kernels() -> None:
         sets = [(torch.randn(1, H, hd, device="cuda").half(), torch.randn(Hkv, L, hd, device="cuda").half(),
                  torch.randn(Hkv, L, hd, device="cuda").half(), L - 1) for _ in range(n)]
         ours = gpu_time_us(module.decode_attention, sets) if have["decode_attention"] else None
-        theirs = gpu_time_us(ops_torch.attention, sets)
+        theirs = gpu_time_us(reference.attention, sets)
         line(f"{L} positions", nbytes, ours, theirs, copy_bw)
         del sets
 
@@ -192,7 +192,7 @@ def bench_kernels() -> None:
         n = copies_to_overflow_l2(nbytes)
         sets = [(torch.randn(1, V, device="cuda").half(),) for _ in range(n)]
         ours = gpu_time_us(module.argmax, sets) if have["argmax"] else None
-        theirs = gpu_time_us(ops_torch.argmax, sets)
+        theirs = gpu_time_us(reference.argmax, sets)
         line(f"vocab {V}", nbytes, ours, theirs, copy_bw)
         del sets
 
@@ -240,11 +240,11 @@ def profile_step(model, prompt_len: int, steps: int = 8) -> None:
 def bench_decode(args) -> None:
     from .generate import generate
     from .model import load_model
-    from .ops_cuda import make_ops, parse_ops
+    from .kernels import make_ops, parse_kernels
 
-    configs = {spec: load_model(args.model, ops=make_ops(parse_ops(spec)), dtype=torch.float16, device="cuda",
+    configs = {spec: load_model(args.model, ops=make_ops(parse_kernels(spec)), dtype=torch.float16, device="cuda",
                                 max_seq_len=args.prompt_len + args.tokens + 8)
-               for spec in args.ops}
+               for spec in args.kernels}
     first = next(iter(configs.values()))
     weights = decode_bytes(first)
     copy_bw, spec = copy_bandwidth(), spec_bandwidth()
@@ -287,7 +287,7 @@ def main() -> None:
     sub.add_parser("kernels", help="each kernel next to PyTorch")
     d = sub.add_parser("decode", help="tokens per second of the whole model")
     d.add_argument("--model", default="HuggingFaceTB/SmolLM2-135M", help="Hub repo id or local folder")
-    d.add_argument("--ops", nargs="+", default=["none", "validated"],
+    d.add_argument("--kernels", nargs="+", default=["none", "validated"],
                    help="kernel sets to compare, each 'none', 'validated', 'all' or a comma-separated list")
     d.add_argument("--tokens", type=int, default=64, help="tokens to generate per run")
     d.add_argument("--prompt-len", type=int, default=16)

@@ -1,12 +1,12 @@
 """Greedy generation, optionally side by side with Hugging Face.
 
-    python -m engine.generate --model HuggingFaceTB/SmolLM2-135M \\
+    python -m runtime.generate --model HuggingFaceTB/SmolLM2-135M \\
         --prompt "The capital of France is" --max-new 48 --compare-hf
 
---ops picks the kernels to use: 'validated' (the default, the kernels in
-ops_cuda.VALIDATED), 'all' (every compiled kernel), 'none', or a list of names
-from ops_cuda.KERNELS such as 'embedding,rmsnorm,gemv'. Without a GPU the engine runs the reference ops
-in FP32 on the CPU.
+--kernels picks the kernels to use: 'validated' (the default, the kernels in
+runtime.kernels.VALIDATED), 'all' (every compiled kernel), 'none', or a list
+of names from runtime.kernels.KERNELS such as 'embedding,rmsnorm,gemv'.
+Without a GPU the reference ops run in FP32 on the CPU.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import time
 import torch
 
 from .model import load_model
-from .ops_cuda import make_ops, parse_ops
+from .kernels import make_ops, parse_kernels
 
 
 def _sync(device: torch.device) -> None:
@@ -70,14 +70,14 @@ def main() -> None:
     p.add_argument("--model", default="HuggingFaceTB/SmolLM2-135M", help="Hub repo id or local folder")
     p.add_argument("--prompt", default="The capital of France is")
     p.add_argument("--max-new", type=int, default=32, help="tokens to generate")
-    p.add_argument("--ops", default="validated", help="kernels to use: validated, all, none, or a list")
+    p.add_argument("--kernels", default="validated", help="kernels to use: validated, all, none, or a list")
     p.add_argument("--max-seq-len", type=int, default=2048)
     p.add_argument("--compare-hf", action="store_true", help="also run transformers and compare tokens")
     args = p.parse_args()
 
     if torch.cuda.is_available():
         device, dtype = torch.device("cuda"), torch.float16
-        ops = make_ops(parse_ops(args.ops))
+        ops = make_ops(parse_kernels(args.kernels))
     else:
         device, dtype = torch.device("cpu"), torch.float32
         ops = make_ops([])
@@ -93,7 +93,7 @@ def main() -> None:
 
     print(f"our kernels: {', '.join(ops.on_cuda) or 'none'}")
     print(f"prompt  ({len(prompt_ids)} tokens) {args.prompt!r}")
-    print(f"engine  {tok.decode(new_ids)!r}")
+    print(f"ours    {tok.decode(new_ids)!r}")
     rate = (len(new_ids) - 1) / t_decode if len(new_ids) > 1 else float("nan")
     print(f"timing  prefill {t_prefill * 1e3:.1f} ms, decode {rate:.1f} tokens/s on {device.type}")
 
@@ -109,7 +109,7 @@ def main() -> None:
         else:
             logits = hf_logits[first]
             gap = (logits[hf_ids[first]] - logits[new_ids[first]]).item()
-            print(f"match   the first {first} tokens are the same. At token {first} the engine chose "
+            print(f"match   the first {first} tokens are the same. At token {first} ours chose "
                   f"{tok.decode([new_ids[first]])!r} and HF chose {tok.decode([hf_ids[first]])!r}.")
             print(f"        HF scores its token {gap:.4f} higher. A gap of a few hundredths is FP16 rounding "
                   "between two nearly tied tokens; a large gap points to a bug.")

@@ -7,7 +7,7 @@
 //     out[i]        = x[i] * cos[i] - x[i + hd/2] * sin[i]
 //     out[i + hd/2] = x[i + hd/2] * cos[i] + x[i] * sin[i]
 // The op returns new tensors and leaves q and k unchanged, like the
-// reference in engine/ops_torch.py.
+// reference in runtime/reference.py.
 //
 // Design
 // - One block per token. The block's threads stride over every pair of every
@@ -31,7 +31,7 @@
 //   transformers rounds cos and sin to FP16 first and rounds each product, so
 //   this kernel is a little more accurate than PyTorch's own FP16 path.
 //
-// Test: python -m pytest tests/test_ops.py -k rope
+// Test: python -m pytest tests/test_kernels.py -k rope
 
 #include <tuple>
 

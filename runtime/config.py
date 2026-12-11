@@ -1,7 +1,7 @@
 """Model shape and options, read from a Hugging Face config.json.
 
-The engine supports the Llama architecture (model_type "llama"): Llama 3.x,
-SmolLM2, TinyLlama and similar checkpoints. Options it does not implement
+The supported architecture is Llama (model_type "llama"), which covers Llama
+3.x, SmolLM2, TinyLlama and similar checkpoints. Options it does not implement
 raise NotImplementedError instead of being ignored.
 """
 from __future__ import annotations

@@ -1,12 +1,13 @@
-"""Reference ops, the golden model.
+"""PyTorch reference implementation of every op.
 
 Each function is one op of the Llama forward pass in plain PyTorch. The math
 and the rounding steps follow transformers' Llama code, so this backend
 matches Hugging Face (tests/test_reference.py checks it). Each CUDA kernel in
 csrc/ has the same signature as its function here and is tested against it.
 
-Shapes use T for the tokens in this forward pass, D for the model dim, H and Hkv for
-the query and key/value heads, hd for the head dim and S for the cache length.
+Shapes use T for the tokens in this forward pass, D for the model dim, H and
+Hkv for the query and key/value heads, hd for the head dim and S for the cache
+length.
 """
 from __future__ import annotations
 

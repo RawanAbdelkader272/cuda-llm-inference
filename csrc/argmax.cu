@@ -3,7 +3,7 @@
 //
 // logits is [T, V] FP16 and the result is [T] int64. Like torch.argmax, ties
 // go to the smallest index and NaN counts as larger than any number (so a row
-// with a NaN returns the first NaN). The engine never expects NaN, but
+// with a NaN returns the first NaN). The model never produces NaN, but
 // matching torch exactly keeps the comparison with the reference simple.
 //
 // Design
@@ -27,7 +27,7 @@
 //   SM. The benchmark shows whether that matters next to the 2.5 GB of
 //   weights each token reads.
 //
-// Test: python -m pytest tests/test_ops.py -k argmax
+// Test: python -m pytest tests/test_kernels.py -k argmax
 
 #include <cmath>
 #include <cstdint>

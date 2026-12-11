@@ -1,6 +1,6 @@
 // Host functions of the CUDA ops. Each one checks its inputs, launches its
 // kernel on PyTorch's current stream and returns the result. The signatures
-// match the functions with the same names in engine/ops_torch.py; gemv and
+// match the functions with the same names in runtime/reference.py; gemv and
 // decode_attention match linear and attention for one token (T = 1).
 #pragma once
 

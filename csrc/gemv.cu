@@ -8,8 +8,8 @@
 // weight (2 bytes) is used for one multiply-add, so the GPU spends its time
 // waiting for memory, not computing. The speed limit is the memory bandwidth:
 // Llama 3.2 1B has about 2.5 GB of weights, and a T4's memory delivers at most
-// 320 GB/s, so no engine can go past about 130 tokens/s on it. The benchmark (engine/bench.py)
-// reports this kernel's GB/s next to that limit.
+// 320 GB/s, so no implementation can go past about 130 tokens/s on it. The
+// benchmark (runtime/bench.py) reports this kernel's GB/s next to that limit.
 //
 // Design
 // - One warp per output row, 4 warps (4 rows) per block. The warp's 32 lanes
@@ -38,7 +38,7 @@
 //   whole warp shares one row, so the 32 lanes leave together, which the
 //   shuffles need, and there is no __syncthreads() for them to miss.
 //
-// Test: python -m pytest tests/test_ops.py -k gemv
+// Test: python -m pytest tests/test_kernels.py -k gemv
 
 #include "common.cuh"
 

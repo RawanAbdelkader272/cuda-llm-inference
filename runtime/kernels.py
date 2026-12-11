@@ -1,14 +1,16 @@
-"""Ops backed by the CUDA kernels in csrc/.
+"""Builds the CUDA kernels in csrc/ and selects them per op.
 
-make_ops(names) returns a table with the same functions as ops_torch. The
-kernels it names are used and every other op runs on the reference
-implementation, so the model runs end to end with any subset of kernels.
+make_ops(names) returns a table with the same functions as
+runtime/reference.py. The kernels it names are used and every other op runs on
+the reference implementation, so the model runs end to end with any subset of
+kernels.
 
-Most ops have one kernel. linear and attention have two each, picked by the
-number of tokens T in the call: decoding passes one token (T = 1), which is a
-matrix-vector product (GEMV) and attention for a single query, while prefill
-passes the whole prompt (T > 1), which is a matrix-matrix product (GEMM) and
-attention with a causal mask.
+linear and attention are dispatched on the number of tokens T in the call.
+Decoding passes one token (T = 1), which makes linear a matrix-vector product
+and attention a single query over the cache; these go to gemv and
+decode_attention. Prefill passes the whole prompt (T > 1); it goes to the gemm
+and prefill_attention slots, which run the reference implementation (cuBLAS
+through PyTorch for linear) unless a kernel is provided.
 """
 from __future__ import annotations
 
@@ -18,16 +20,17 @@ from types import SimpleNamespace
 
 import torch
 
-from . import ops_torch
+from . import reference
 
 # Every kernel name, in the order of the forward pass.
 KERNELS = ("embedding", "rmsnorm", "gemv", "gemm", "rope", "kv_write", "decode_attention", "prefill_attention",
            "silu_mul", "add", "argmax")
 
 # Kernels that have passed their unit tests and the compute-sanitizer checks on
-# a GPU. They are the default set for tests/test_engine.py, engine/generate.py
-# and engine/bench.py.
-VALIDATED = ["embedding", "rmsnorm", "silu_mul", "rope", "kv_write", "add"]
+# a GPU. They are the default set for tests/test_model.py, runtime/generate.py
+# and runtime/bench.py.
+VALIDATED = ["embedding", "rmsnorm", "gemv", "rope", "kv_write", "decode_attention", "silu_mul", "add",
+             "argmax"]
 
 CSRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "csrc")
 
@@ -49,7 +52,7 @@ def ext(verbose: bool = False):
             os.environ["TORCH_CUDA_ARCH_LIST"] = f"{major}.{minor}"  # build for this GPU only
         sources = sorted(glob.glob(os.path.join(CSRC, "*.cu"))) + [os.path.join(CSRC, "bindings.cpp")]
         _ext = load(
-            name="llm_engine_ext",
+            name="llm_kernels",
             sources=sources,
             extra_include_paths=[CSRC],
             extra_cflags=["-O3"],
@@ -59,7 +62,7 @@ def ext(verbose: bool = False):
     return _ext
 
 
-def parse_ops(spec: str) -> list[str]:
+def parse_kernels(spec: str) -> list[str]:
     """Kernel names from a spec.
 
     'none' (the reference ops only), 'validated' (the VALIDATED list), 'all'
@@ -88,21 +91,21 @@ def make_ops(names) -> SimpleNamespace:
         raise ValueError(f"unknown kernels {unknown}, choose from {KERNELS}")
     module = ext() if names else None
 
-    def pick(kernel: str, reference):
+    def pick(kernel: str, fallback):
         if kernel not in names:
-            return reference
+            return fallback
         if not hasattr(module, kernel):
             raise RuntimeError(f"{kernel!r} has no kernel yet; declare it in csrc/ops.h and bind it "
                                "in csrc/bindings.cpp")
         return getattr(module, kernel)
 
-    table = {op: pick(op, getattr(ops_torch, op))
+    table = {op: pick(op, getattr(reference, op))
              for op in ("embedding", "rmsnorm", "rope", "kv_write", "silu_mul", "add", "argmax")}
 
-    gemv, gemm = pick("gemv", ops_torch.linear), pick("gemm", ops_torch.linear)
+    gemv, gemm = pick("gemv", reference.linear), pick("gemm", reference.linear)
     table["linear"] = lambda x, w: gemv(x, w) if x.shape[0] == 1 else gemm(x, w)
 
-    decode, prefill = pick("decode_attention", ops_torch.attention), pick("prefill_attention", ops_torch.attention)
+    decode, prefill = pick("decode_attention", reference.attention), pick("prefill_attention", reference.attention)
     table["attention"] = lambda q, k_cache, v_cache, start: (
         decode(q, k_cache, v_cache, start) if q.shape[0] == 1 else prefill(q, k_cache, v_cache, start))
 
@@ -112,7 +115,7 @@ def make_ops(names) -> SimpleNamespace:
 
 
 if __name__ == "__main__":
-    # python -m engine.ops_cuda builds csrc/ and prints the full compiler output.
+    # python -m runtime.kernels builds csrc/ and prints the full compiler output.
     module = ext(verbose=True)
     print("built", module.__file__)
     print("kernels built:", ", ".join(n for n in KERNELS if hasattr(module, n)))

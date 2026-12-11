@@ -35,7 +35,7 @@
 //   shared-memory arrays have sizes known at compile time and stay in
 //   registers.
 //
-// Limitations (engine/bench.py measures what they cost):
+// Limitations (runtime/bench.py measures what they cost):
 // - The H / Hkv query heads of a group each read the same K and V rows (4
 //   times over for Llama 3.2 1B). The L2 cache serves part of the repeats.
 // - There are only H blocks (32 for Llama 3.2 1B, 9 for SmolLM2), so at long
@@ -44,7 +44,7 @@
 // - Each position is a chain of dependent steps for its warp (load,
 //   shuffle-sum, exp, rescale), so a warp spends much of its time waiting.
 //
-// Test: python -m pytest tests/test_ops.py -k decode_attention
+// Test: python -m pytest tests/test_kernels.py -k decode_attention
 
 #include <cmath>
 

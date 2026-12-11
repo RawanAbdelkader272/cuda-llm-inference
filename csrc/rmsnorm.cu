@@ -17,7 +17,7 @@
 //   Keeping the row in registers between the passes would remove it, at the
 //   cost of a maximum row length fixed at compile time.
 //
-// Test: python -m pytest tests/test_ops.py -k rmsnorm
+// Test: python -m pytest tests/test_kernels.py -k rmsnorm
 
 #include "common.cuh"
 

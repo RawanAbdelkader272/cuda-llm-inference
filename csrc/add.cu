@@ -14,7 +14,7 @@
 //   1B, and the kernel launch costs more than the work. Doing the add in the
 //   epilogue of the GEMV that produces b would remove this kernel.
 //
-// Test: python -m pytest tests/test_ops.py -k add
+// Test: python -m pytest tests/test_kernels.py -k add
 
 #include <algorithm>
 

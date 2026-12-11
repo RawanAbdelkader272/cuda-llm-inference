@@ -1,20 +1,20 @@
 """Llama forward pass with a KV cache, written against a table of ops.
 
-The same code runs on both backends. With engine/ops_torch.py it is the
-reference (golden) model. With engine/ops_cuda.py the ops run on the CUDA
-kernels in csrc/, one op at a time as they are written.
+The same code runs on both backends. With runtime/reference.py every op is
+the PyTorch reference implementation. With an op table from
+runtime/kernels.py, the selected ops run on the CUDA kernels in csrc/.
 """
 from __future__ import annotations
 
 import torch
 
-from . import ops_torch
+from . import reference
 from .config import Config, rope_tables
 from .weights import Weights, load_weights, resolve
 
 
 class Llama:
-    def __init__(self, cfg: Config, weights: Weights, ops=ops_torch, max_seq_len: int = 2048):
+    def __init__(self, cfg: Config, weights: Weights, ops=reference, max_seq_len: int = 2048):
         self.cfg, self.w, self.ops = cfg, weights, ops
         self.max_seq_len = max_seq_len
         device, dtype = weights.embed.device, weights.embed.dtype
@@ -67,7 +67,7 @@ class Llama:
         return ops.linear(x, w.lm_head)                                         # [T or 1, vocab]
 
 
-def load_model(model: str, ops=ops_torch, dtype: torch.dtype = torch.float16, device="cuda",
+def load_model(model: str, ops=reference, dtype: torch.dtype = torch.float16, device="cuda",
                max_seq_len: int = 2048) -> Llama:
     """Load a local folder or a Hub repo id such as HuggingFaceTB/SmolLM2-135M."""
     folder = resolve(model)

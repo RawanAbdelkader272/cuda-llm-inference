@@ -1,4 +1,4 @@
-"""Each CUDA op against the reference op in engine/ops_torch.py.
+"""Each CUDA op against the reference op in runtime/reference.py.
 
 The reference runs in FP32 on the same FP16 inputs. Shapes come from the
 target models (SmolLM2-135M has dim 576 and ffn 1536, Llama 3.2 1B has dim
@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from engine import ops_torch
+from runtime import reference
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA GPU")
 
@@ -24,7 +24,7 @@ DEV = "cuda"
 
 @pytest.fixture(scope="module")
 def ext():
-    from engine.ops_cuda import ext as build
+    from runtime.kernels import ext as build
 
     return build()
 
@@ -80,7 +80,7 @@ def test_rmsnorm(ext, T, dim, scale):
     w = 1.0 + 0.1 * torch.randn(dim, device=DEV, generator=g)
     x, w = x.half(), w.half()
     out = ext.rmsnorm(x, w, 1e-5)
-    ref = ops_torch.rmsnorm(x.float(), w.float(), 1e-5)
+    ref = reference.rmsnorm(x.float(), w.float(), 1e-5)
     assert_close(out, ref, rtol=2e-3, atol=1e-5, what=f"rmsnorm T={T} dim={dim} scale={scale}")
 
 
@@ -89,7 +89,7 @@ def test_rmsnorm_zero_row(ext):
     x[1].normal_(generator=gen(5))
     w = torch.ones(2048, device=DEV, dtype=torch.half)
     out = ext.rmsnorm(x, w, 1e-5)
-    assert_close(out, ops_torch.rmsnorm(x.float(), w.float(), 1e-5), rtol=2e-3, atol=1e-5,
+    assert_close(out, reference.rmsnorm(x.float(), w.float(), 1e-5), rtol=2e-3, atol=1e-5,
                  what="rmsnorm with an all-zero row")
 
 
@@ -101,7 +101,7 @@ def test_silu_mul(ext, T, n):
     gate = (8.0 * torch.randn(T, n, device=DEV, generator=g)).half()  # reaches both flat ends of the sigmoid
     up = (2.0 * torch.randn(T, n, device=DEV, generator=g)).half()
     out = ext.silu_mul(gate, up)
-    ref = ops_torch.silu_mul(gate.float(), up.float())
+    ref = reference.silu_mul(gate.float(), up.float())
     assert_close(out, ref, rtol=2e-3, atol=1e-5, what=f"silu_mul T={T} n={n}")
 
 
@@ -131,7 +131,7 @@ def test_rope(ext, T, H, Hkv, hd, start):
     k = (3.0 * torch.randn(T, Hkv, hd, device=DEV, generator=g)).half()
     cos, sin = rope_angles(T, hd, start)
     q_out, k_out = ext.rope(q, k, cos, sin)
-    q_ref, k_ref = ops_torch.rope(q.float(), k.float(), cos, sin)
+    q_ref, k_ref = reference.rope(q.float(), k.float(), cos, sin)
     what = f"rope T={T} H={H} Hkv={Hkv} hd={hd} start={start}"
     assert_close(q_out, q_ref, rtol=2e-3, atol=1e-5, what=what + " (q)")
     assert_close(k_out, k_ref, rtol=2e-3, atol=1e-5, what=what + " (k)")
@@ -169,7 +169,7 @@ def test_kv_write(ext, Hkv, S, hd, T, start):
     k = torch.randn(T, Hkv, hd, device=DEV, generator=g).half()
     v = torch.randn(T, Hkv, hd, device=DEV, generator=g).half()
     k_ref, v_ref = k_cache.clone(), v_cache.clone()
-    ops_torch.kv_write(k_ref[1], v_ref[1], k, v, start)
+    reference.kv_write(k_ref[1], v_ref[1], k, v, start)
     out = ext.kv_write(k_cache[1], v_cache[1], k, v, start)
     assert out is None
     assert torch.equal(k_cache, k_ref), f"k_cache differs (Hkv={Hkv} S={S} hd={hd} T={T} start={start})"
@@ -203,7 +203,7 @@ def test_add(ext, T, n, values):
         b = 60000.0 * (2 * torch.rand(T, n, device=DEV, generator=g) - 1)
     a, b = a.half(), b.half()
     out = ext.add(a, b)
-    ref = ops_torch.add(a, b)
+    ref = reference.add(a, b)
     assert torch.equal(out, ref), (f"add T={T} n={n} {values}: {int((out != ref).sum())} values differ; "
                                    "an FP16 add rounded once must give exactly PyTorch's bits")
 
@@ -224,7 +224,7 @@ def test_gemv(ext, K, N):
     w = torch.randn(N, K, device=DEV, generator=g) / K ** 0.5  # outputs of order 1, like trained weights give
     x, w = x.half(), w.half()
     out = ext.gemv(x, w)
-    ref = ops_torch.linear(x.double(), w.double())  # FP64, so the reference adds no rounding of its own
+    ref = reference.linear(x.double(), w.double())  # FP64, so the reference adds no rounding of its own
     assert_close(out, ref, rtol=2e-3, atol=1e-4, what=f"gemv K={K} N={N}")
 
 
@@ -239,7 +239,7 @@ def test_gemv_unaligned(ext):
     w = torch.randn(N * K + 1, device=DEV, generator=g).div(K ** 0.5).half()[1:].view(N, K)
     assert x.is_contiguous() and w.is_contiguous() and x.data_ptr() % 16 == 2 and w.data_ptr() % 16 == 2
     out = ext.gemv(x, w)
-    assert_close(out, ops_torch.linear(x.double(), w.double()), rtol=2e-3, atol=1e-4, what="gemv, unaligned inputs")
+    assert_close(out, reference.linear(x.double(), w.double()), rtol=2e-3, atol=1e-4, what="gemv, unaligned inputs")
 
 
 def test_gemv_rejects_more_than_one_token(ext):
@@ -273,7 +273,7 @@ def test_decode_attention(ext, H, Hkv, hd, S, start, q_scale):
     k_cache[:, start + 1:] = float("nan")
     v_cache[:, start + 1:] = float("nan")
     out = ext.decode_attention(q, k_cache, v_cache, start)
-    ref = ops_torch.attention(q.float(), k_cache.float(), v_cache.float(), start)
+    ref = reference.attention(q.float(), k_cache.float(), v_cache.float(), start)
     assert_close(out, ref, rtol=2e-3, atol=1e-4,
                  what=f"decode_attention H={H} Hkv={Hkv} hd={hd} S={S} start={start} q_scale={q_scale}")
 
@@ -293,7 +293,7 @@ def test_argmax(ext, T, V):
                 logits[0, i] = top
     out = ext.argmax(logits)
     assert out.dtype == torch.int64
-    ref = ops_torch.argmax(logits)
+    ref = reference.argmax(logits)
     assert torch.equal(out, ref), f"argmax T={T} V={V}: got {out.tolist()[:8]}, expected {ref.tolist()[:8]}"
 
 
@@ -307,5 +307,5 @@ def test_argmax_special_rows(ext):
     logits[3, V - 1] = 100.0           # the maximum at the last index
     logits[4, 0] = 100.0               # the maximum at index 0
     out = ext.argmax(logits)
-    ref = ops_torch.argmax(logits)
+    ref = reference.argmax(logits)
     assert torch.equal(out, ref), f"got {out.tolist()}, expected {ref.tolist()}"

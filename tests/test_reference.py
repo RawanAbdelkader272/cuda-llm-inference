@@ -1,4 +1,4 @@
-"""The reference engine (engine/ops_torch.py) against transformers' Llama.
+"""The model on the reference ops (runtime/reference.py) against transformers' Llama.
 
 These run on the CPU in FP32 and need no GPU. Small random models cover the
 options of the target checkpoints: grouped-query attention, tied embeddings,
@@ -9,10 +9,10 @@ from __future__ import annotations
 import pytest
 import torch
 
-from engine import ops_torch
-from engine.config import Config, rope_inv_freq
-from engine.generate import generate, hf_greedy
-from engine.model import load_model
+from runtime import reference
+from runtime.config import Config, rope_inv_freq
+from runtime.generate import generate, hf_greedy
+from runtime.model import load_model
 
 LLAMA3_ROPE = {"rope_type": "llama3", "factor": 32.0, "low_freq_factor": 1.0, "high_freq_factor": 4.0,
                "original_max_position_embeddings": 8192}
@@ -31,7 +31,7 @@ VARIANTS = {
 @pytest.fixture(params=sorted(VARIANTS))
 def pair(request, tiny_llama):
     folder, hf = tiny_llama(**VARIANTS[request.param])
-    model = load_model(folder, ops=ops_torch, dtype=torch.float32, device="cpu", max_seq_len=64)
+    model = load_model(folder, ops=reference, dtype=torch.float32, device="cpu", max_seq_len=64)
     return model, hf
 
 

@@ -17,7 +17,7 @@
 // - Fusing this op into the epilogue of the gate/up GEMV would keep the gate
 //   and up vectors out of DRAM altogether.
 //
-// Test: python -m pytest tests/test_ops.py -k silu_mul
+// Test: python -m pytest tests/test_kernels.py -k silu_mul
 
 #include <algorithm>
 

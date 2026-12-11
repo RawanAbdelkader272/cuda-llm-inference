@@ -30,7 +30,7 @@
 //   memory, so compute-sanitizer would not report it. The unit test compares
 //   the whole cache for the same reason.
 //
-// Test: python -m pytest tests/test_ops.py -k kv_write
+// Test: python -m pytest tests/test_kernels.py -k kv_write
 
 #include "common.cuh"
 
