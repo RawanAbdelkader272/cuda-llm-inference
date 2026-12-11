@@ -4,13 +4,13 @@ An inference engine for Llama-architecture language models in which every op of 
 
 ## Status
 
-Phase 1, step 1. The reference engine matches Hugging Face, and the kernels are being added one op at a time.
+Phase 1, step 1 done. The reference engine matches Hugging Face, and the step 1 kernels pass their tests on a T4. The other ops are being added one step at a time.
 
 | Op | Step | Kernel |
 |---|---|---|
-| embedding | 1 | written, not yet run on a GPU |
-| rmsnorm | 1 | written, not yet run on a GPU |
-| silu_mul | 1 | written, not yet run on a GPU |
+| embedding | 1 | passes its tests on a T4 |
+| rmsnorm | 1 | passes its tests on a T4 |
+| silu_mul | 1 | passes its tests on a T4 |
 | rope, kv_write, add | 2 | |
 | linear at T = 1 (GEMV) | 3 | |
 | attention at T = 1 | 4 | |
