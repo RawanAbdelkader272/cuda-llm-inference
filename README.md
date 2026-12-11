@@ -4,16 +4,16 @@ An inference engine for Llama-architecture language models in which every op of 
 
 ## Status
 
-Phase 1, step 1 done. The reference engine matches Hugging Face, and the step 1 kernels pass their tests on a T4. The step 2 kernels are written and wait for their first GPU run. The other ops are being added one step at a time.
+Phase 1, steps 1 and 2 done. The reference engine matches Hugging Face, and six kernels pass their tests on a T4. With them, SmolLM2-135M gives the same 48 greedy tokens as Hugging Face. The other ops are being added one step at a time.
 
 | Op | Step | Kernel |
 |---|---|---|
 | embedding | 1 | passes its tests on a T4 |
 | rmsnorm | 1 | passes its tests on a T4 |
 | silu_mul | 1 | passes its tests on a T4 |
-| rope | 2 | written, not yet run on a GPU |
-| kv_write | 2 | written, not yet run on a GPU |
-| add | 2 | written, not yet run on a GPU |
+| rope | 2 | passes its tests on a T4 |
+| kv_write | 2 | passes its tests on a T4 |
+| add | 2 | passes its tests on a T4 |
 | linear at T = 1 (GEMV) | 3 | |
 | attention at T = 1 | 4 | |
 | argmax | 5 | |

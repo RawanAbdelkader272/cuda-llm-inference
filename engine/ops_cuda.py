@@ -18,7 +18,7 @@ OPS = ("embedding", "rmsnorm", "linear", "rope", "kv_write", "attention", "silu_
 
 # Ops whose kernel passes its test in tests/test_ops.py. Add an op here once
 # its test passes. tests/test_engine.py and engine/generate.py then run it.
-DONE = ["embedding", "rmsnorm", "silu_mul"]
+DONE = ["embedding", "rmsnorm", "silu_mul", "rope", "kv_write", "add"]
 
 CSRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "csrc")
 
