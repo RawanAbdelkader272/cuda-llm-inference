@@ -7,4 +7,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("embedding", &embedding, "out[t] = table[ids[t]]");
     m.def("rmsnorm", &rmsnorm, "RMSNorm over the last dimension");
     m.def("silu_mul", &silu_mul, "silu(gate) * up");
+    m.def("rope", &rope, "rotary position embedding on q and k, returns new (q, k)");
+    m.def("kv_write", &kv_write, "store k and v at positions start .. start+T-1 of the KV cache");
+    m.def("add", &add, "a + b");
 }

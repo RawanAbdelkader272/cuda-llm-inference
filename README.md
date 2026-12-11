@@ -4,14 +4,16 @@ An inference engine for Llama-architecture language models in which every op of 
 
 ## Status
 
-Phase 1, step 1 done. The reference engine matches Hugging Face, and the step 1 kernels pass their tests on a T4. The other ops are being added one step at a time.
+Phase 1, step 1 done. The reference engine matches Hugging Face, and the step 1 kernels pass their tests on a T4. The step 2 kernels are written and wait for their first GPU run. The other ops are being added one step at a time.
 
 | Op | Step | Kernel |
 |---|---|---|
 | embedding | 1 | passes its tests on a T4 |
 | rmsnorm | 1 | passes its tests on a T4 |
 | silu_mul | 1 | passes its tests on a T4 |
-| rope, kv_write, add | 2 | |
+| rope | 2 | written, not yet run on a GPU |
+| kv_write | 2 | written, not yet run on a GPU |
+| add | 2 | written, not yet run on a GPU |
 | linear at T = 1 (GEMV) | 3 | |
 | attention at T = 1 | 4 | |
 | argmax | 5 | |
@@ -53,7 +55,7 @@ python -m pytest tests/test_engine.py -s                   # the whole FP16 engi
 python -m engine.generate --model HuggingFaceTB/SmolLM2-135M --max-new 48 --compare-hf
 ```
 
-An op joins `DONE` only after its unit test passes; from then on the engine test and the generate script run the whole model with it. The variable in the memcheck line makes PyTorch allocate every tensor separately, so a read past the end of a tensor is not hidden inside PyTorch's memory pool. The two sanitizer runs are slow and are needed once per new kernel.
+An op joins `DONE` only after its unit test passes; from then on the engine test and the generate script run the whole model with it. The variable in the memcheck line makes PyTorch allocate every tensor separately, so a read past the end of a tensor is not hidden inside PyTorch's memory pool. The two sanitizer runs are slow and are needed once per new kernel; racecheck only matters for kernels that use shared memory.
 
 ## Plan
 
