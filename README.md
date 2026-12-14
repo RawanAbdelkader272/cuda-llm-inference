@@ -1,8 +1,8 @@
-# FP16 Llama Inference with Custom CUDA Kernels
+# Bandwidth-Aware CUDA Kernels for LLM Decoding
 
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/RawanAbdelkader272/cuda-llm-inference/blob/main/colab.ipynb)
 
-Custom CUDA kernels for every op of the Llama decode step, from the embedding lookup to greedy sampling. Each kernel has a PyTorch reference op and its own unit tests.
+At batch size 1, generating a token reads every weight of the model once and uses it for a single multiply-add, so memory bandwidth limits decoding speed rather than compute. This project implements every op of the Llama decode step as a custom CUDA kernel designed around that limit, with coalesced and vectorized loads, single-pass attention over the KV cache, and fused ops that avoid intermediate reads and writes. Each kernel has a PyTorch reference op and its own unit tests.
 
 The runtime loads Llama-architecture checkpoints in safetensors format (Llama 3.2, SmolLM2, TinyLlama) and runs the forward pass in FP16, with FP32 accumulation inside the kernels. The forward pass covers RMSNorm, grouped-query attention (GQA) with rotary position embeddings (RoPE, including Llama 3 frequency scaling), a SwiGLU MLP and a preallocated KV cache. The kernels are built as a PyTorch C++/CUDA extension. The model calls its ops through a table that is assembled at load time, so any subset of kernels can replace the PyTorch reference ops. A single-token decode step runs entirely on the custom kernels; prefill runs its projections and attention on PyTorch (cuBLAS).
 
