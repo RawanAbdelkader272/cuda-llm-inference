@@ -1,6 +1,4 @@
-# Bandwidth-Aware CUDA Kernels for LLM Decoding
-
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/RawanAbdelkader272/cuda-llm-inference/blob/main/colab.ipynb)
+# Memory-Bound LLM Decoding with Custom CUDA Kernels
 
 At batch size 1, generating a token reads every weight of the model once and uses it for a single multiply-add, so memory bandwidth limits decoding speed rather than compute. This project implements every op of the Llama decode step as a custom CUDA kernel designed around that limit, with coalesced and vectorized loads, single-pass attention over the KV cache, and fused ops that avoid intermediate reads and writes. Each kernel has a PyTorch reference op and its own unit tests.
 
@@ -40,8 +38,8 @@ The runtime loads Llama-architecture checkpoints in safetensors format (Llama 3.
 Requirements: an NVIDIA GPU with compute capability 7.5 or newer (T4 and up), PyTorch with CUDA, and a CUDA toolkit with the same major version as PyTorch's CUDA build. On Windows, use WSL2.
 
 ```bash
-git clone https://github.com/RawanAbdelkader272/cuda-llm-inference.git
-cd cuda-llm-inference
+git clone https://github.com/RawanAbdelkader272/cuda-llm-decoding.git
+cd cuda-llm-decoding
 pip install -r requirements.txt
 
 python -m runtime.kernels      # build the CUDA extension for the local GPU
